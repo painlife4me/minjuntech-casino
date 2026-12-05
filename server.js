@@ -2,8 +2,8 @@ const http = require("http");
 const WebSocket = require("ws");
 
 const PORT = process.env.PORT || 3000;
-const ROUND_SECONDS = 15;
-const NO_MORE_BETS_LEAD = 5;
+const ROUND_SECONDS = 20;
+const NO_MORE_BETS_LEAD = 10;
 
 const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
 const SUITS = ["♠", "♥", "♦", "♣"];
