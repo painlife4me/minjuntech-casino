@@ -7,6 +7,11 @@ const NO_MORE_BETS_LEAD = 5;
 
 const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
 const SUITS = ["♠", "♥", "♦", "♣"];
+const WHEEL_ORDER = [
+  0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36,
+  11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9,
+  22, 18, 29, 7, 28, 12, 35, 3, 26,
+];
 
 function buildShoe() {
   const deck = [];
@@ -53,13 +58,17 @@ function getOrCreateRoom(roomCode) {
       clients: new Map(), // ws -> playerObj
       nextSlot: 1,
       shoe: buildShoe(),
-      phase: "BETTING", // BETTING | DEALING | RESULT
+      phase: "BETTING", // BETTING | DEALING | RESULT (바카라)
       remSec: ROUND_SECONDS,
       pCards: [],
       bCards: [],
       outcome: null,
       winSide: null,
       history: [],
+      roulettePhase: "BETTING", // BETTING | SPINNING | RESULT (룰렛)
+      rouletteRemSec: ROUND_SECONDS,
+      rouletteLanded: null,
+      rouletteHistory: [],
     });
   }
   return rooms.get(code);
@@ -101,8 +110,42 @@ function broadcastState(room) {
     outcome: room.outcome,
     winSide: room.winSide,
     history: room.history,
+    roulettePhase: room.roulettePhase,
+    rouletteRemSec: room.rouletteRemSec,
+    rouletteLanded: room.rouletteLanded,
+    rouletteHistory: room.rouletteHistory,
     players: getPlayersList(room),
   });
+}
+
+function runRouletteSpin(room) {
+  if (room.roulettePhase !== "BETTING") return;
+  room.roulettePhase = "SPINNING";
+  room.rouletteRemSec = 0;
+
+  const landed = WHEEL_ORDER[Math.floor(Math.random() * WHEEL_ORDER.length)];
+  const nextHistory = room.rouletteHistory.concat(landed).slice(-10);
+
+  broadcastRoom(room, {
+    type: "roulette_spin",
+    room: room.code,
+    landed,
+    history: nextHistory,
+  });
+  broadcastState(room);
+
+  setTimeout(() => {
+    room.roulettePhase = "RESULT";
+    room.rouletteLanded = landed;
+    room.rouletteHistory = nextHistory;
+    broadcastState(room);
+
+    setTimeout(() => {
+      room.roulettePhase = "BETTING";
+      room.rouletteRemSec = ROUND_SECONDS;
+      broadcastState(room);
+    }, 1500);
+  }, 3800);
 }
 
 function runBaccaratDeal(room) {
@@ -201,17 +244,32 @@ function runBaccaratDeal(room) {
   }, 2600);
 }
 
-// 1초마다 모든 방 타이머 동기화
+// 1초마다 모든 방 바카라 & 룰렛 타이머 동기화
 setInterval(() => {
   rooms.forEach((room) => {
     if (room.clients.size === 0) return;
+
+    let changed = false;
+
     if (room.phase === "BETTING") {
       room.remSec = Math.max(0, room.remSec - 1);
-      broadcastState(room);
+      changed = true;
       if (room.remSec === 0) {
         runBaccaratDeal(room);
+        return;
       }
     }
+
+    if (room.roulettePhase === "BETTING") {
+      room.rouletteRemSec = Math.max(0, room.rouletteRemSec - 1);
+      changed = true;
+      if (room.rouletteRemSec === 0) {
+        runRouletteSpin(room);
+        return;
+      }
+    }
+
+    if (changed) broadcastState(room);
   });
 }, 1000);
 
